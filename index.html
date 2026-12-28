@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文豪シリーズ</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f5efe3;
+  font-family: sans-serif;
+  text-align: center;
+  color: #65452f;
+}
+
+h1 {
+  font-size: 24px;
+  padding: 16px 8px;
+  margin: 0;
+}
+
+.studio {
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.studio img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.btn {
+  padding: 12px 20px;
+  font-size: 16px;
+  margin: 6px;
+  border: 1px solid #65452f;
+  background: #fffaf0;
+  color: #65452f;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn.active {
+  background: #65452f;
+  color: #fff;
+}
+
+/* カメラと衣装ガイドを重ねる枠 */
+#cameraWrapper {
+  position: relative;
+  display: none;
+  width: 100%;
+  max-width: 400px;
+  margin: 12px auto;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+#camera {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 撮影時にうっすら重ねる衣装ガイド */
+#costumeGuide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+#photoPreview {
+  display: none;
+  width: 100%;
+  max-width: 400px;
+  margin: 12px auto;
+}
+
+#resultCanvas {
+  display: none;
+  width: 100%;
+  max-width: 1000px;
+  height: auto;
+  margin: 12px auto;
+}
+</style>
+</head>
+
+<body>
+
+<h1>図書館フォトスタジオ</h1>
+
+<div class="studio" id="originalFrame">
+  <img id="bgImage" src="soseki-background.jpg" alt="背景画像">
+</div>
+
+<div id="cameraArea" style="padding:10px;">
+  <h2>① 衣装を選ぼう</h2>
+  <div>
+    <button class="btn active" data-costume="costume-shosei.png">書生</button>
+    <button class="btn" data-costume="costume-haikara.png">ハイカラさん</button>
+  </div>
+
+  <h2>② 写真を撮影しよう</h2>
+  <button id="startCamera" class="btn">カメラを起動</button>
+
+  <div id="cameraWrapper">
+    <video id="camera" autoplay playsinline muted></video>
+    <img id="costumeGuide" src="costume-shosei.png" alt="衣装ガイド">
+  </div>
+
+  <div>
+    <button id="takePhoto" class="btn" style="display:none;">写真を撮る</button>
+  </div>
+
+  <canvas id="photoCanvas" style="display:none;"></canvas>
+  <img id="photoPreview" alt="撮影した写真">
+
+  <div>
+    <button id="composePhoto" class="btn" style="display:none;">
+      背景・衣装と合成する
+    </button>
+  </div>
+
+  <p id="cameraMessage"></p>
+</div>
+
+<div style="width:100%;overflow:hidden;">
+  <canvas id="resultCanvas"></canvas>
+</div>
+
+<script>
+(() => {
+  const costumeButtons = document.querySelectorAll("[data-costume]");
+  const costumeGuide = document.getElementById("costumeGuide");
+  const startButton = document.getElementById("startCamera");
+  const takeButton = document.getElementById("takePhoto");
+  const cameraWrapper = document.getElementById("cameraWrapper");
+  const video = document.getElementById("camera");
+  const canvas = document.getElementById("photoCanvas");
+  const preview = document.getElementById("photoPreview");
+  const composeButton = document.getElementById("composePhoto");
+  const resultCanvas = document.getElementById("resultCanvas");
+  const originalFrame = document.getElementById("originalFrame");
+  const bgImage = document.getElementById("bgImage");
+  const message = document.getElementById("cameraMessage");
+
+  let cameraStream = null;
+  let selectedCostumeSrc = "costume-shosei.png";
+
+  // 衣装ボタンの切り替え
+  costumeButtons.forEach(btn => {
+    btn.addEventListener("click", () => {
+      costumeButtons.forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedCostumeSrc = btn.dataset.costume;
+      costumeGuide.src = selectedCostumeSrc;
+    });
+  });
+
+  // カメラ起動
+  startButton.addEventListener("click", async () => {
+    try {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+        audio: false
+      });
+
+      video.srcObject = cameraStream;
+      cameraWrapper.style.display = "block";
+      takeButton.style.display = "inline-block";
+      preview.style.display = "none";
+      composeButton.style.display = "none";
+      message.textContent = "衣装の枠に顔を合わせて撮影してください。";
+    } catch (error) {
+      message.textContent =
+        "カメラを起動できませんでした。カメラの使用を許可してください。";
+    }
+  });
+
+  // 撮影
+  takeButton.addEventListener("click", () => {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    const context = canvas.getContext("2d");
+    context.drawImage(video, 0, 0);
+
+    preview.src = canvas.toDataURL("image/png");
+    preview.style.display = "block";
+    composeButton.style.display = "inline-block";
+    message.textContent = "撮影できました！合成ボタンを押してください。";
+
+    cameraStream.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+    cameraWrapper.style.display = "none";
+    takeButton.style.display = "none";
+  });
+
+  // 3層合成（①背景 → ②顔写真 → ③衣装PNG）
+  composeButton.addEventListener("click", () => {
+    if (!bgImage.complete || !bgImage.naturalWidth) {
+      message.textContent = "背景画像を読み込めませんでした。";
+      return;
+    }
+
+    const costumeImg = new Image();
+    costumeImg.src = selectedCostumeSrc;
+
+    costumeImg.onload = () => {
+      const ctx = resultCanvas.getContext("2d");
+      resultCanvas.width = bgImage.naturalWidth;
+      resultCanvas.height = bgImage.naturalHeight;
+
+      // ① 一番下：背景画像
+      ctx.drawImage(bgImage, 0, 0, resultCanvas.width, resultCanvas.height);
+
+      // 合成する枠のサイズと位置（背景の右側に配置）
+      const slotW = resultCanvas.width * 0.40;
+      const slotH = resultCanvas.height * 0.72;
+      const slotX = resultCanvas.width * 0.57;
+      const slotY = (resultCanvas.height - slotH) / 2;
+
+      // ② 真ん中：撮影した顔写真（枠いっぱいに中央トリミングで描画）
+      ctx.drawImage(preview, slotX, slotY, slotW, slotH);
+
+      // ③ 一番上：選んだ衣装の透過PNG（顔と同じ枠に重ねる）
+      ctx.drawImage(costumeImg, slotX, slotY, slotW, slotH);
+
+      resultCanvas.style.display = "block";
+      message.textContent = "合成できました！";
+      originalFrame.style.display = "none";
+      document.getElementById("cameraArea").style.display = "none";
+      document.querySelector("h1").style.display = "none";
+    };
+
+    costumeImg.onerror = () => {
+      message.textContent = "衣装画像を読み込めませんでした。ファイル名を確認してください。";
+    };
+  });
+})();
+</script>
+
+</body>
+</html>
